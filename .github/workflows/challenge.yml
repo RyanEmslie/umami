@@ -1,0 +1,112 @@
+name: Challenge
+
+# A second agent tries to break each pull request and leaves a report.
+# It can't approve, merge or push. A person decides.
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+
+concurrency:
+  group: challenge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  challenge:
+    # Only branches of this repo, never forks and never drafts.
+    if: >-
+      github.repository == 'RyanEmslie/umami' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    env:
+      APP_SECRET: "test-app-secret-not-for-production"
+      DATABASE_URL: "postgresql://localhost:5432/dummy"
+      SKIP_DB_CHECK: 1
+    outputs:
+      body: ${{ steps.report.outputs.body || steps.prepare.outputs.body }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # The rules come from the branch being merged into, not from the pull request.
+      - name: Load the reviewer's rules
+        id: rules
+        run: |
+          mkdir -p "$RUNNER_TEMP/challenge"
+          for f in instructions.md challenge.mjs schema.json; do
+            git show "HEAD^1:.github/challenge/$f" > "$RUNNER_TEMP/challenge/$f" || { echo "::notice::The reviewer isn't on the target branch yet."; exit 0; }
+          done
+          git diff HEAD^1 HEAD > "$RUNNER_TEMP/challenge/change.diff"
+          echo "found=true" >> "$GITHUB_OUTPUT"
+
+      - name: Find the ticket and count earlier rounds
+        id: prepare
+        if: steps.rules.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node "$RUNNER_TEMP/challenge/challenge.mjs" prepare
+
+      - uses: pnpm/action-setup@v4
+        if: steps.prepare.outputs.run == 'true'
+        with:
+          version: 12.3.4
+          run_install: false
+      - uses: actions/setup-node@v4
+        if: steps.prepare.outputs.run == 'true'
+        with:
+          node-version: 22
+          cache: "pnpm"
+      - name: Get the code ready to run
+        if: steps.prepare.outputs.run == 'true'
+        run: |
+          pnpm install
+          pnpm generate:db:client
+          pnpm openapi:generate
+          pnpm build:packages
+          npm install -g @anthropic-ai/claude-code@2.1.352
+
+      - name: Try to break it
+        if: steps.prepare.outputs.run == 'true'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+          DISABLE_AUTOUPDATER: "1"
+        run: |
+          mkdir -p src/challenge
+          claude -p --safe-mode --setting-sources user --strict-mcp-config \
+            --permission-mode dontAsk --permission-prompts none --no-session-persistence \
+            --max-turns 60 --output-format json \
+            --json-schema "$(cat "$RUNNER_TEMP/challenge/schema.json")" \
+            --tools "Read,Grep,Glob,Write,Edit,Bash" \
+            --allowedTools "Edit(/src/challenge/**)" "Bash(pnpm exec vitest run *)" \
+            --disallowedTools "Bash(git *)" "Bash(gh *)" "Bash(curl *)" "Bash(wget *)" \
+            < "$RUNNER_TEMP/challenge/prompt.md" > "$RUNNER_TEMP/challenge/answer.json" || true
+
+      # A script, not the agent, decides whether a break is real.
+      - name: Rerun the proof and write the report
+        id: report
+        if: always() && steps.prepare.outputs.run == 'true'
+        run: |
+          pnpm exec vitest run src/challenge --reporter=json --outputFile="$RUNNER_TEMP/challenge/rerun.json" > /dev/null 2>&1 || true
+          node "$RUNNER_TEMP/challenge/challenge.mjs" report
+
+  post:
+    needs: challenge
+    if: always() && needs.challenge.outputs.body != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Post the report on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BODY: ${{ needs.challenge.outputs.body }}
+        run: printf '%s' "$BODY" | gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file -

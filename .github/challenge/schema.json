@@ -1,0 +1,49 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["breaks", "worries", "tried", "not_checked", "stricter_path"],
+  "properties": {
+    "breaks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "happens", "should_happen", "why_expected", "where", "proof_file"],
+        "properties": {
+          "title": { "type": "string" },
+          "happens": { "type": "string" },
+          "should_happen": { "type": "string" },
+          "why_expected": { "type": "string" },
+          "where": { "type": "string" },
+          "proof_file": { "type": "string" }
+        }
+      }
+    },
+    "worries": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["text", "where", "already_there"],
+        "properties": {
+          "text": { "type": "string" },
+          "where": { "type": "string" },
+          "already_there": { "type": "boolean" }
+        }
+      }
+    },
+    "tried": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["what", "result"],
+        "properties": { "what": { "type": "string" }, "result": { "type": "string" } }
+      }
+    },
+    "not_checked": { "type": "array", "items": { "type": "string" } },
+    "stricter_path": { "type": "string" }
+  }
+}
