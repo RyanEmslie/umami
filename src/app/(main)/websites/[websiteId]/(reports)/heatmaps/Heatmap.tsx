@@ -21,6 +21,7 @@ import { LoadingPanel } from '@/components/common/LoadingPanel';
 import { useHeatmapQuery, useMobile } from '@/components/hooks';
 import { ListCheck } from '@/components/icons';
 import { formatLongNumber } from '@/lib/format';
+import { pickMostCommonViewport } from '@/lib/heatmap';
 import type { HeatmapMode, HeatmapPoint, HeatmapResult, HeatmapSnapshot } from '@/queries/sql';
 import styles from './Heatmap.module.css';
 
@@ -391,13 +392,6 @@ function getScreenWidthBuckets(
     }));
 }
 
-function getDefaultScreenWidthBucket(buckets: ScreenWidthBucket[]) {
-  return buckets.reduce<ScreenWidthBucket | null>(
-    (best, bucket) => (!best || bucket.count > best.count ? bucket : best),
-    null,
-  );
-}
-
 function normalizePointToBucket(point: HeatmapPoint, bucket: ScreenWidthBucket): HeatmapPoint {
   const scale = bucket.width / Math.max(1, point.viewportW);
   const viewportH = Math.max(1, Math.round(point.viewportH * scale));
@@ -451,7 +445,7 @@ function getNormalizedBucketPoints(points: HeatmapPoint[], bucket: ScreenWidthBu
 function useSelectedScreenWidthBucket(screenWidthBuckets: ScreenWidthBucket[]) {
   const [selectedScreenWidth, setSelectedScreenWidth] = useState<number | null>(null);
   const defaultScreenWidth = useMemo(
-    () => getDefaultScreenWidthBucket(screenWidthBuckets)?.width ?? null,
+    () => pickMostCommonViewport(screenWidthBuckets, bucket => bucket.count)?.width ?? null,
     [screenWidthBuckets],
   );
 

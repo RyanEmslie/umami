@@ -1,6 +1,7 @@
 import clickhouse from '@/lib/clickhouse';
 import { HEATMAP_EVENT_TYPE, OPERATORS } from '@/lib/constants';
 import { CLICKHOUSE, PRISMA, runQuery } from '@/lib/db';
+import { pickMostCommonViewport } from '@/lib/heatmap';
 import { filtersObjectToArray } from '@/lib/params';
 import prisma from '@/lib/prisma';
 import type { QueryFilters } from '@/lib/types';
@@ -661,20 +662,7 @@ export function pickSnapshotViewport(
     }
   }
 
-  let bestViewport: {
-    width: number;
-    height: number;
-    count: number;
-    maxPageW: number;
-    maxPageY: number;
-    pageHCounts: Map<number, number>;
-  } | null = null;
-
-  for (const bucket of viewportBuckets.values()) {
-    if (!bestViewport || bucket.count > bestViewport.count) {
-      bestViewport = bucket;
-    }
-  }
+  const bestViewport = pickMostCommonViewport(viewportBuckets.values(), bucket => bucket.count);
 
   if (!bestViewport) {
     return null;
@@ -731,19 +719,7 @@ function pickScrollSnapshotViewport(
     }
   }
 
-  let bestViewport: {
-    width: number;
-    height: number;
-    sessions: number;
-    maxPageW: number;
-    maxPageH: number;
-  } | null = null;
-
-  for (const bucket of viewportBuckets.values()) {
-    if (!bestViewport || bucket.sessions > bestViewport.sessions) {
-      bestViewport = bucket;
-    }
-  }
+  const bestViewport = pickMostCommonViewport(viewportBuckets.values(), bucket => bucket.sessions);
 
   if (!bestViewport) {
     return null;
