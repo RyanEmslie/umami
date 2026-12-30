@@ -1,6 +1,8 @@
 ---
 name: Bug
 about: Something that should already work and doesn't
+type: Bug
+assignees: RyanEmslie
 ---
 **What goes wrong:** one sentence.
 
